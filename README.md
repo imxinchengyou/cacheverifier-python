@@ -397,6 +397,10 @@ verdict
 
 ## Known limits
 
+- The verifier decides whether a cached answer **fits** the new question, not whether that
+  answer was true or is still current: a wrong answer your model gave once can be approved
+  for every question it fits. Report outdated answers with `stale=True` so
+  `entries_to_refresh()` lists them.
 - The hosted verifier is **English-only** today. Don't send Chinese or other non-English
   traffic to it; multilingual base models are evaluated in the docs but not deployed.
 - Query + answer share a **128-token** input; longer pairs are truncated head and tail.
@@ -431,6 +435,8 @@ Monitoring endpoints without a client method yet (`GET /v1/monitor/risk`,
 [API reference](https://www.cacheverifier.com/docs).
 
 ## License
+
+CacheVerifier is developed by LoopDot AI Research, led by Chengyou Xin.
 
 MIT — see [`LICENSE`](LICENSE). (The [research repository](https://github.com/imxinchengyou/CacheVerifier)
 is separately licensed; this client is not.)
