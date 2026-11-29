@@ -9,7 +9,8 @@ description = "Check whether a semantic-cache hit is right for the question befo
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
-authors = [{ name = "Chengyou Xin" }]
+authors = [{ name = "LoopDot AI Research" }]
+maintainers = [{ name = "Chengyou Xin" }]
 keywords = [
     "semantic-cache",
     "semantic-cache-verification",
