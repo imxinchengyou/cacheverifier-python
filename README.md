@@ -47,7 +47,9 @@ its own lookup first.
 
 - Docs / API reference: <https://www.cacheverifier.com/docs>
 - Why similarity ≠ correctness: <https://www.cacheverifier.com/why-similarity-fails>
-- The research behind it (four papers, code and raw results): <https://github.com/imxinchengyou/CacheVerifier>
+- The research behind it: the core paper, *Synchronous Verified Semantic Caching: An Empirical Study*,
+  is on arXiv ([2611.40702](https://arxiv.org/abs/2611.40702)); all four papers, code and raw results are at
+  <https://github.com/imxinchengyou/CacheVerifier>
 - TypeScript / Node: no npm package yet; the docs have a dependency-free `fetch` client and a
   LangChain.js cache wrapper to copy: <https://www.cacheverifier.com/docs#typescript>
 
