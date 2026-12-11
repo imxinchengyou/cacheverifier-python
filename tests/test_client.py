@@ -325,3 +325,22 @@ def test_feedback_sends_label_method_only_for_a_judge():
     assert "label_method" not in bodies[0]
     assert bodies[1]["label_method"] == "judge"
     assert len(bodies) == 2
+
+
+def test_feedback_sends_near_miss_only_when_set_and_rejects_served_only_fields():
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"id": 1})
+
+    with make_client(handler) as cv:
+        cv.feedback("q", "a", was_correct=True)
+        cv.feedback("q", "a", was_correct=True, near_miss=True, label_method="judge", similarity_score=0.71)
+        with pytest.raises(ValueError):
+            cv.feedback("q", "a", was_correct=False, near_miss=True, verification_id=7)
+        with pytest.raises(ValueError):
+            cv.feedback("q", "a", was_correct=False, near_miss=True, stale=True)
+    assert "near_miss" not in bodies[0]
+    assert bodies[1]["near_miss"] is True
+    assert len(bodies) == 2

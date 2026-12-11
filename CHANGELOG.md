@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `feedback(..., near_miss=True)` (also on `LocalVerifier.feedback`): label a
+  pair your cache did not serve, its nearest entry below your `tau_low`. The
+  service uses these rows only as extra fine-tune training data. Needs a
+  service with `near_miss` support; refused with `verification_id` or `stale`.
+
 ## 0.9.1
 
 Documentation only; no code changes.

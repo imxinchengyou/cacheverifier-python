@@ -478,6 +478,7 @@ class LocalVerifier:
         cache_entry_id: str | None = None,
         stale: bool = False,
         label_method: str = "human",
+        near_miss: bool = False,
         idempotency_key: str | None = None,
     ) -> int:
         """`CacheVerifier.feedback`, linked to `result` when given (always
@@ -493,6 +494,7 @@ class LocalVerifier:
             cache_entry_id=cache_entry_id,
             stale=stale,
             label_method=label_method,
+            near_miss=near_miss,
             idempotency_key=idempotency_key,
         )
 

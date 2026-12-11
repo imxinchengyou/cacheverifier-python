@@ -330,6 +330,7 @@ class CacheVerifier:
         cache_entry_id: str | None = None,
         stale: bool = False,
         label_method: str = "human",
+        near_miss: bool = False,
         idempotency_key: str | None = None,
     ) -> int:
         """Record whether a served (or considered) hit was actually correct.
@@ -354,10 +355,19 @@ class CacheVerifier:
           for) or `"judge"` (an automatic check decided `was_correct`). Judge
           labels train fine-tunes but are left out of the certified numbers
           (audit risk bound, audited CRC threshold, ACI).
+        - `near_miss`: set for a pair your cache did NOT serve -- its nearest
+          entry was below your tau_low (down to about 0.6 similarity), your
+          model answered, and you labelled the neighbour anyway. Used only
+          as extra fine-tune training data, never for thresholds, monitoring
+          or certified numbers. Label these for real: marking them all wrong
+          without checking makes the verifier worse. Can't be combined with
+          `verification_id` or `stale`.
         - `idempotency_key`: pass a stable key to make retries safe.
         """
         if label_method not in ("human", "judge"):
             raise ValueError(f'label_method must be "human" or "judge", got {label_method!r}')
+        if near_miss and (verification_id is not None or stale):
+            raise ValueError("near_miss marks a pair that was never served; it can't carry verification_id or stale")
         payload: dict[str, Any] = {
             "query": query,
             "candidate_answer": candidate_answer,
@@ -366,6 +376,8 @@ class CacheVerifier:
         }
         if label_method != "human":
             payload["label_method"] = label_method
+        if near_miss:
+            payload["near_miss"] = True
         payload.update(
             _drop_none(
                 similarity_score=similarity_score,
@@ -380,7 +392,8 @@ class CacheVerifier:
     def feedback_batch(self, items: Iterable[dict[str, Any]]) -> list[int]:
         """Bulk-upload feedback rows (max 500). Each item is a dict with
         `query`, `candidate_answer`, `was_correct`, and optionally
-        `similarity_score` / `cached_query` / `cache_entry_id` / `stale`.
+        `similarity_score` / `cached_query` / `cache_entry_id` / `stale` /
+        `label_method` / `near_miss` (see `feedback`).
         Returns the created row ids.
         `POST /v1/feedback/batch`.
         """
