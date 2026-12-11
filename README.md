@@ -259,6 +259,26 @@ query and cached answer: the evaluator attaches that verdict's
 
 See [`examples/gptcache_example.py`](examples/gptcache_example.py).
 
+## Labelling near misses
+
+When your cache misses but its nearest entry was fairly close (roughly 0.6
+similarity up to your `tau_low`), your model answers anyway, so you can label
+that neighbour too and send it with `near_miss=True`. The service uses these
+rows only as extra fine-tune training data, never for thresholds, monitoring
+or certified numbers. On two support streams this raised correct hits at a
+fixed risk budget by 9-29%. Label them for real: marking them all wrong without
+checking made the verifier worse.
+
+```python
+neighbour = my_cache.nearest(query)               # below your serving threshold
+if neighbour and neighbour.similarity >= 0.6:
+    cv.feedback(query, neighbour.answer, was_correct=same_answer(query, neighbour.answer, fresh_answer),
+                near_miss=True, label_method="judge", similarity_score=neighbour.similarity)
+```
+
+The integrations don't do this for you: a wrapped cache never shows them the
+entries below its own threshold.
+
 ## Entries to refresh
 
 Send your cache's own key with feedback, and the service tells you which
