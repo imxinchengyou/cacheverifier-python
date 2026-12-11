@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - `feedback(..., near_miss=True)` (also on `LocalVerifier.feedback`): label a
   pair your cache did not serve, its nearest entry below your `tau_low`. The
