@@ -221,6 +221,36 @@ cheap automatic checks we measured (answer embeddings, an NLI model) did no
 better than the query similarity your cache already has. Without `judge`,
 nothing is reported.
 
+### Checking answers before they are cached
+
+The verifier checks whether a cached answer fits a *new* question. It can't
+fix an entry whose answer was already wrong for the question it was written
+for: that entry is wrong for every paraphrase it gets matched to. In our
+research on real traffic, 30–88% of failed reuses were inherited this way.
+
+Pass `write_check=` to check each answer before it is written:
+`write_check(question, answer)` returns `False` to keep it out of the cache
+(`True` or `None` caches it as usual). Like `judge`, it is your own check with
+your own model; nothing is sent to CacheVerifier. A check that raises is
+logged and the answer cached anyway. `write_check_background=True` runs check
+and write on a background thread, off your request path.
+
+```python
+def fits_own_question(question, answer):  # -> True, False, or None
+    ...  # e.g. an LLM call: "does this answer address this question?"
+
+set_llm_cache(VerifiedCache(cache, api_key="cv_...", write_check=fits_own_question))
+```
+
+When it pays off: long, free-form answers and a strict risk target. There a
+write-time check plus the verifier roughly doubled what could be served at
+the same certified risk in our tests. On short FAQ-style answers it gained
+little, and a strict check costs hits, because an entry it rejects is never
+served. It costs one call of your check per cache write.
+`cache.write_gate.checked` / `.skipped` show how many answers it saw and kept
+out. For GPTCache, wrap the data manager: `CheckedDataManager(data_manager,
+write_check=...)`.
+
 ## GPTCache
 
 Drop the verifier into a GPTCache pipeline as its similarity evaluator — no fork required:

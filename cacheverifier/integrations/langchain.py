@@ -47,6 +47,21 @@ thread, off your request path.
 
     VerifiedCache(cache, api_key="cv_...", judge=same_answer)
 
+Pass `write_check=` to keep wrong answers out of the cache in the first
+place. The read-side verifier can't fix an entry whose answer was already
+wrong for its own question; `write_check(question, answer)` runs before each
+write and False skips it (True or None writes as usual). It is your own
+check, with your own model; nothing is sent to CacheVerifier. It pays off on
+long, free-form answers with a strict risk target, and little on short
+FAQ-style ones, where a strict check mostly costs hits.
+`write_check_background=True` runs check and write on a background thread,
+off your request path (the answer is cached a moment later).
+
+    def fits_own_question(question, answer):
+        return my_llm_check(question, answer)  # your own check
+
+    VerifiedCache(cache, api_key="cv_...", write_check=fits_own_question)
+
 `langchain-core` is an optional dependency -- `pip install "cacheverifier[langchain]"`.
 """
 
@@ -64,6 +79,7 @@ from cacheverifier.client import (
 )
 from cacheverifier.integrations._cold_start import ColdStartNotice, check_mode
 from cacheverifier.integrations._reporting import Judge, RejectedHitReporter
+from cacheverifier.integrations._write_check import WriteCheck, WriteGate
 
 try:
     from langchain_core.caches import RETURN_VAL_TYPE, BaseCache
@@ -127,6 +143,8 @@ class VerifiedCache(BaseCache):
         fail_open: bool = False,
         cold_start: str = "serve",
         judge: Judge | None = None,
+        write_check: WriteCheck | None = None,
+        write_check_background: bool = False,
     ) -> None:
         self.cold_start = check_mode(cold_start)
         self._cold_start_notice = ColdStartNotice("VerifiedCache")
@@ -143,6 +161,9 @@ class VerifiedCache(BaseCache):
         self.cache = cache
         self.client = client
         self._reporter = RejectedHitReporter(client, judge) if judge is not None else None
+        self.write_gate = WriteGate(write_check, background=write_check_background) if write_check is not None else None
+        """Set with `write_check=`: its `checked` / `skipped` counts say how
+        many answers the check saw and how many it kept out."""
 
     def _approved(self, prompt: str, llm_string: str, hit: RETURN_VAL_TYPE) -> bool:
         answer = _text(hit)
@@ -180,19 +201,38 @@ class VerifiedCache(BaseCache):
         return hit if approved else None
 
     def update(self, prompt: str, llm_string: str, return_val: RETURN_VAL_TYPE) -> None:
-        self.cache.update(prompt, llm_string, return_val)
+        if self.write_gate is None:
+            self.cache.update(prompt, llm_string, return_val)
+        else:
+            self.write_gate.write(
+                user_question(prompt), _text(return_val), lambda: self.cache.update(prompt, llm_string, return_val)
+            )
         if self._reporter is not None:
             self._reporter.fresh_answer((prompt, llm_string), _text(return_val))
 
     async def aupdate(self, prompt: str, llm_string: str, return_val: RETURN_VAL_TYPE) -> None:
-        await self.cache.aupdate(prompt, llm_string, return_val)
+        gate = self.write_gate
+        if gate is None:
+            await self.cache.aupdate(prompt, llm_string, return_val)
+        elif gate.background:
+            # the write runs later on the gate's thread, through the wrapped cache's sync update()
+            gate.write(user_question(prompt), _text(return_val), lambda: self.cache.update(prompt, llm_string, return_val))
+        else:
+            allowed = await asyncio.get_running_loop().run_in_executor(
+                None, gate.allows, user_question(prompt), _text(return_val)
+            )
+            if allowed:
+                await self.cache.aupdate(prompt, llm_string, return_val)
         if self._reporter is not None:
             self._reporter.fresh_answer((prompt, llm_string), _text(return_val))
 
     def close(self) -> None:
-        """Wait for queued `judge` reports to finish (only needed with `judge=`)."""
+        """Wait for queued `judge` reports and background `write_check` writes
+        to finish (only needed with `judge=` or `write_check_background=True`)."""
         if self._reporter is not None:
             self._reporter.close()
+        if self.write_gate is not None:
+            self.write_gate.close()
 
     def clear(self, **kwargs: Any) -> None:
         self.cache.clear(**kwargs)
