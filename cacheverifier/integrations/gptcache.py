@@ -24,6 +24,19 @@ deciding exactly as before while your workspace has no model of its own
 (cold start), and `direct_hit` can skip the verify call for hits that are
 close enough on their own. Without it, every cold-start hit is a miss.
 
+To keep wrong answers out of the cache in the first place, wrap the data
+manager with `CheckedDataManager`: your `write_check(question, answer)` runs
+before each save, and False skips it (see `CheckedDataManager`).
+
+    from gptcache.manager import get_data_manager
+    from cacheverifier.integrations.gptcache import CheckedDataManager
+
+    cache.init(
+        data_manager=CheckedDataManager(get_data_manager(...), write_check=fits_own_question),
+        similarity_evaluation=CacheVerifierEvaluation(api_key="cv_...", fallback=SearchDistanceEvaluation()),
+        ...
+    )
+
 `gptcache` is an optional dependency -- `pip install "cacheverifier[gptcache]"`.
 """
 
@@ -41,6 +54,7 @@ from cacheverifier.client import (
 )
 from cacheverifier.integrations._cold_start import ColdStartNotice, check_mode
 from cacheverifier.integrations._reporting import MAX_PENDING
+from cacheverifier.integrations._write_check import WriteCheck, WriteGate
 
 try:
     from gptcache.similarity_evaluation import SimilarityEvaluation as _GPTCacheBase
@@ -198,3 +212,60 @@ class CacheVerifierEvaluation(_GPTCacheBase):
 
     def close(self) -> None:
         self._cv.close()
+
+
+def _content(value: Any) -> str | None:
+    """Text of a GPTCache question or answer: a str, a `Question` (`.content`),
+    an `Answer` (`.answer`) or an `(answer, data_type)` tuple. None for
+    anything else (images, audio): those are written unchecked."""
+    if isinstance(value, str):
+        return value
+    for attr in ("content", "answer"):
+        inner = getattr(value, attr, None)
+        if isinstance(inner, str):
+            return inner
+    if isinstance(value, tuple) and value and isinstance(value[0], str):
+        return value[0]
+    return None
+
+
+class CheckedDataManager:
+    """Wraps a GPTCache data manager so `write_check(question, answer)` runs
+    before each entry is saved: False skips the save, True or None saves as
+    usual. Everything else passes straight through to the wrapped manager.
+
+    The read-side verifier asks whether a cached answer fits a NEW question;
+    it can't fix an entry whose answer was already wrong for its own
+    question, which is then wrong for every paraphrase it is matched to.
+    This check is yours (your model, your rules; nothing is sent to
+    CacheVerifier). It pays off on long, free-form answers with a strict
+    risk target and little on short FAQ-style answers, where a strict check
+    mostly costs hits. It runs inline, inside GPTCache's save. A check that
+    raises is logged and the entry saved anyway. `import_data` is checked
+    row by row. Non-text questions or answers are saved unchecked.
+    `gate.checked` / `gate.skipped` count what the check saw and kept out.
+    """
+
+    def __init__(self, data_manager: Any, write_check: WriteCheck) -> None:
+        self._dm = data_manager
+        self.gate = WriteGate(write_check)
+
+    def _allows(self, question: Any, answer: Any) -> bool:
+        q, a = _content(question), _content(answer)
+        return q is None or a is None or self.gate.allows(q, a)
+
+    def save(self, question: Any, answer: Any, embedding_data: Any, **kwargs: Any) -> None:
+        if self._allows(question, answer):
+            self._dm.save(question, answer, embedding_data, **kwargs)
+
+    def import_data(self, questions: list, answers: list, embedding_datas: list, session_ids: list) -> None:
+        keep = [i for i, (q, a) in enumerate(zip(questions, answers)) if self._allows(q, a)]
+        self._dm.import_data(
+            [questions[i] for i in keep],
+            [answers[i] for i in keep],
+            [embedding_datas[i] for i in keep],
+            [session_ids[i] for i in keep],
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._dm, name)

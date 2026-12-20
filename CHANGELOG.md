@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0
+
+- `write_check=` on LangChain `VerifiedCache`, and `CheckedDataManager` for
+  GPTCache: a check you supply, `write_check(question, answer)`, runs before
+  an answer is cached, and `False` keeps it out. Opt-in; nothing is sent to
+  CacheVerifier. `write_check_background=True` (LangChain) runs check and
+  write off the request path. A check that raises is logged and the answer
+  cached as before.
+
 ## 0.10.0
 
 - `feedback(..., near_miss=True)` (also on `LocalVerifier.feedback`): label a
